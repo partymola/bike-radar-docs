@@ -33,8 +33,11 @@ See [PROTOCOL.md](PROTOCOL.md) for the full byte-level spec.
 |   |-- RadarV1Decoder.kt   # V1 stateful decoder, pure JVM (no Android imports)
 |   |-- RadarV2Decoder.kt   # V2 stateful decoder, pure JVM (no Android imports)
 |   `-- test/               # JUnit4 tests for both decoders
-`-- samples/
-    `-- README.md           # notes on capture log format + how to gather your own
+|-- samples/
+|   |-- README.md           # notes on capture log format + how to gather your own
+|   `-- *.log               # V1 and V2 sample captures
+`-- tools/
+    `-- normalize_sample.py # rebases a capture's timestamps for samples/
 ```
 
 The Kotlin sources depend only on standard library types. They compile against plain Kotlin/JVM, and the JUnit tests run without Android instrumentation.
