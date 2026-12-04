@@ -135,6 +135,8 @@ Little-endian uint16.
 | 2 (`0x0004`) | Device-status frame: no targets follow. Body carries device telemetry; see "Device-status body" below. |
 | other bits | When none of the above are set, body contains N targets. |
 
+Across about 3.5 million `6a4e3204` notifications in commute captures from one RearVue 820, the header's low byte took four values only: `0x02` on every heartbeat, `0x00` or `0x02` on frames carrying targets, `0x03` on status frames and `0x06` on device-status frames. What bit 1 means is not known.
+
 A payload of exactly 2 bytes with no target body is a "heartbeat" and is emitted whenever the device has no targets to report. Indoor captures consist almost entirely of these.
 
 ### V2 target struct (9 bytes)
