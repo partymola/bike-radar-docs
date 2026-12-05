@@ -28,13 +28,13 @@ jobs:
           java-version: "17"
       - name: Install Kotlin compiler
         run: |
-          curl -sSL -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v1.9.22/kotlin-compiler-1.9.22.zip
+          curl -fsSL --retry 3 -o kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v1.9.22/kotlin-compiler-1.9.22.zip
           unzip -q kotlin.zip
           echo "$PWD/kotlinc/bin" >> "$GITHUB_PATH"
       - name: Fetch JUnit
         run: |
-          curl -sSL -o junit.jar https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
-          curl -sSL -o hamcrest.jar https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
+          curl -fsSL --retry 3 -o junit.jar https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
+          curl -fsSL --retry 3 -o hamcrest.jar https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
       - name: Compile and run reference-decoder tests
         run: |
           kotlinc kotlin/Model.kt kotlin/RadarV2Decoder.kt kotlin/RadarV1Decoder.kt kotlin/test/*.kt \
