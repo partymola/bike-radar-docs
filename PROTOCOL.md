@@ -54,7 +54,7 @@ Under `6a4e2f00`:
 | Characteristic | Properties | Purpose |
 |----------------|-----------|---------|
 | `6a4e2f11` | INDICATE, WRITE | Control indicate; also the mode/config write channel for the front-camera light and rear-radar tail light |
-| `6a4e2f12` | INDICATE | Secondary indicate |
+| `6a4e2f12` | NOTIFY | Secondary notify; properties read from the 820 only |
 | `6a4e2f14` | NOTIFY | Secondary notify; carries front-camera and rear-radar tail-light mode-state |
 
 Under `6a4e2800`:
