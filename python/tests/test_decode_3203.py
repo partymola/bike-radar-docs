@@ -101,17 +101,42 @@ class TestParseThreat(unittest.TestCase):
         _, vehicles = parse_threat(pack_threat(0x12, [(0x7F, 10, 0), (0x81, 20, 0)]))
         self.assertEqual(vehicles, [(1, 20, 0)])
 
-    def test_vid_fd_filtered(self):
+    def test_vid_fd_first_at_zero_with_flag_zero_filtered(self):
         _, vehicles = parse_threat(pack_threat(0x12, [(0xFD, 0, 0), (0x80, 30, 0)]))
         self.assertEqual(vehicles, [(0, 30, 0)])
+
+    def test_vid_fd_not_first_is_track_125(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x80, 30, 0), (0xFD, 0, 0)]))
+        self.assertEqual(vehicles, [(0, 30, 0), (125, 0, 0)])
+
+    def test_vid_fd_behind_a_skipped_record_is_track_125(self):
+        # "First" is the record's position in the packet, not the first kept.
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x00, 0, 0), (0xFD, 0, 0)]))
+        self.assertEqual(vehicles, [(125, 0, 0)])
+
+    def test_vid_fd_first_with_a_distance_is_track_125(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0xFD, 12, 0)]))
+        self.assertEqual(vehicles, [(125, 12, 0)])
+
+    def test_vid_fd_first_at_zero_with_flag_one_is_track_125(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0xFD, 0, 1)]))
+        self.assertEqual(vehicles, [(125, 0, 1)])
+
+    def test_other_vid_first_at_zero_with_flag_zero_kept(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0xFC, 0, 0)]))
+        self.assertEqual(vehicles, [(124, 0, 0)])
 
     def test_vid_zero_filtered(self):
         _, vehicles = parse_threat(pack_threat(0x12, [(0x00, 0, 0), (0x81, 30, 0)]))
         self.assertEqual(vehicles, [(1, 30, 0)])
 
     def test_dist_ff_filtered(self):
-        _, vehicles = parse_threat(pack_threat(0x12, [(0xFF, 0xFF, 0), (0x80, 30, 0)]))
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x81, 0xFF, 0), (0x80, 30, 0)]))
         self.assertEqual(vehicles, [(0, 30, 0)])
+
+    def test_vid_ff_is_track_127(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0xFF, 30, 0)]))
+        self.assertEqual(vehicles, [(127, 30, 0)])
 
     def test_track_id_is_vid_mod_0x80(self):
         # vid 0xA5 (bit 7 set, low 7 bits = 0x25) -> track id 0x25
@@ -123,11 +148,11 @@ class TestParseThreat(unittest.TestCase):
         self.assertEqual(vehicles, [(0, 10, 1)])
 
     def test_empty_after_filtering(self):
-        # All three filtered: 0x00, 0xFD, 0xFF/0xFF
+        # All three filtered: first 0xFD at 0 m with flag 0, 0x00, distance 0xFF
         _, vehicles = parse_threat(pack_threat(0x12, [
-            (0x00, 0, 0),
             (0xFD, 0, 0),
-            (0xFF, 0xFF, 0),
+            (0x00, 0, 0),
+            (0x81, 0xFF, 0),
         ]))
         self.assertEqual(vehicles, [])
 

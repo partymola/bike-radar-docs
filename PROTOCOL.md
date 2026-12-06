@@ -98,11 +98,12 @@ Where `i = 0 .. N - 1` and `N = (len - 1) / 3`. Up to 6 targets per packet (`len
 Vehicle id rules:
 - Bit 7 (`0x80`) is a "vehicle present" flag; ignore any record with `vid < 0x80`.
 - `vid == 0x00` is a no-op placeholder; skip.
-- `vid == 0xFD` is a header / status marker that can appear as the first triplet with `dist = 0, flag = 0`; skip.
-- `vid == 0xFF` is a "far / uncertain" sentinel on the distance byte; skip the triplet if `distance == 0xFF`.
+- Treat `vid == 0xFD` as a target id, track 125. In V1 captures from one RearVue 820 on firmware 6.34, its records were as common as those of nearby ids. They appeared both first and later in a packet and carried smoothly changing distances. Two runs closed to 1 m.
+- A first triplet of `0xFD, 0, 0` (vid, dist, flag) has also been read as a header / status marker. In these captures, every `0xFD` record at 0 m had this shape. The captures do not settle which reading of that shape is right. A client may skip that exact shape and keep every other `0xFD` record. The reference decoders here do so.
+- Skip any triplet with `distance == 0xFF`, read as a "far / uncertain" sentinel. The same captures held no such triplet. In them, `vid == 0xFF` carried ordinary distances, so it is decoded as track 127.
 - The actual track id is `vid & 0x7F`.
 
-The flag byte is **not** a velocity in m/s. Across 28,690 valid vehicle triplets sampled from real commutes it only ever takes two values: `0x00` (96.87%) and `0x01` (3.13%). A `0x01` correlates weakly and inversely with "approaching": it fires on roughly 0.2% of transitions from farther to nearer and 14.6% of transitions from nearer to farther. Its semantics are not yet pinned down. Prior public writeups that describe this byte as "approach speed in m/s, multiply by 3.6 for km/h" are wrong; real velocity is carried by the V2 stream instead.
+The flag byte is **not** a velocity in m/s. Across 28,690 valid vehicle triplets with ids other than `0xFD`, sampled from real commutes, it only ever takes two values: `0x00` (96.87%) and `0x01` (3.13%). A `0x01` correlates weakly and inversely with "approaching": it fires on roughly 0.2% of transitions from farther to nearer and 14.6% of transitions from nearer to farther. Its semantics are not yet pinned down. Prior public writeups that describe this byte as "approach speed in m/s, multiply by 3.6 for km/h" are wrong; real velocity is carried by the V2 stream instead.
 
 Fragmentation: the harbour-tacho source documents a fragmentation rule where, if `seq(N+1) == seq(N) + 2`, the continuation packet's vehicles are prepended with the previous packet's vehicles. We have never observed this in practice on the 820. A scan over 26,472 V1 threat packets across nine captures found zero continuation pairs; every seq byte had low nibble `0x2` and no packet's seq was exactly the previous seq plus two. The Kotlin reference decoder is stateful and ages tracks out after roughly 2 seconds, so it reconstructs the same vehicle set without merging fragments at all; the Python inspection CLI does flag a packet whose seq is exactly the previous seq plus two and prepends the earlier vehicles (marked `[+frag]`), but on the 820 that branch never fires. If someone captures a fragmented stream on a different model, please open an issue.
 
@@ -506,3 +507,4 @@ Issues / PRs welcome on any of these.
 10. What is the full segment-timing encoding (and trailing checksum) of the rear-radar tail-light custom mode (`03 29`)? Only the brightness percentage bytes are decoded.
 11. Does the rear-radar set-by-type command (`06 09 01 TT`) work on other devices in this family, or is the tail-light type table specific to the 820?
 12. What does the rear-radar `6a4e2f14` 11-byte config blob (`00 60 00 00 00 00 12 00 00 00 00`) encode? It is constant in observed traffic.
+13. Is a first V1 triplet of `0xFD, 0, 0` a target at 0 m or a marker, on the 820 or on older models? Does distance `0xFF` ever occur?

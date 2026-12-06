@@ -16,7 +16,8 @@ package es.jjrh.bikeradar
  *   6 bytes, byte[0] == 0x06:         sector amplitude (ignored here)
  *   1 + 3N bytes (N = 1..6):          [seq][vid, dist, flag]*N
  *     vid == 0x00                     "no vehicle" placeholder; skip
- *     vid == 0xFD                     header/status marker; skip
+ *     vid == 0xFD, packet's 1st record,
+ *       dist == 0, flag == 0          skip (any other 0xFD is track 125)
  *     vid  < 0x80                     bit 7 = vehicle-present flag; skip
  *     otherwise track id = vid & 0x7F
  *     dist = uint8 metres (0xFF = "far/uncertain" sentinel; skip)
@@ -47,13 +48,15 @@ class RadarV1Decoder(
 
     private fun ingestThreat(payload: ByteArray, now: Long): Boolean {
         var changed = pruneStale(now)
-        payload.drop(1).chunked(3).forEach { triple ->
+        payload.drop(1).chunked(3).forEachIndexed { index, triple ->
             val vid = triple[0].toInt() and 0xFF
             val dist = triple[1].toInt() and 0xFF
-            // triple[2] is the flag byte; it is not a velocity (values 0/1,
-            // meaning unconfirmed - see PROTOCOL.md) so it is not surfaced.
-            if (vid == 0x00 || vid == 0xFD || vid < 0x80) return@forEach
-            if (dist == 0xFF) return@forEach
+            // The flag byte is not a velocity (values 0/1, meaning
+            // unconfirmed; see PROTOCOL.md). It is read only for the 0xFD skip.
+            val flag = triple[2].toInt() and 0xFF
+            if (vid == 0x00 || vid < 0x80) return@forEachIndexed
+            if (index == 0 && vid == 0xFD && dist == 0 && flag == 0) return@forEachIndexed
+            if (dist == 0xFF) return@forEachIndexed
             val id = vid and 0x7F
             val existing = tracks[id]?.vehicle
             val size = existing?.size ?: VehicleSize.CAR

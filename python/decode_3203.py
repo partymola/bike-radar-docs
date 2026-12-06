@@ -51,8 +51,9 @@ def parse_threat(payload: bytes) -> tuple[int, list[tuple[int, int, int]]]:
 
     Returns (seq_byte, vehicles) where vehicles is a list of
     (track_id, distance_m, flag) tuples. Filtered-out entries
-    (vid without bit 7 set, vid == 0xFD, dist == 0xFF) are already
-    removed. track_id == vid & 0x7F.
+    (vid without bit 7 set, the packet's first record when it is vid 0xFD
+    with dist 0 and flag 0, dist == 0xFF) are already removed. track_id == vid & 0x7F,
+    so any other 0xFD record is track 125.
 
     Caller can implement fragmentation by checking whether this
     packet's seq_byte equals the previous packet's seq_byte + 2 and
@@ -70,7 +71,9 @@ def parse_threat(payload: bytes) -> tuple[int, list[tuple[int, int, int]]]:
         vid = payload[1 + 3 * i]
         dist = payload[1 + 3 * i + 1]
         flag = payload[1 + 3 * i + 2]
-        if vid < 0x80 or vid == 0xFD:
+        if vid < 0x80:
+            continue
+        if i == 0 and vid == 0xFD and dist == 0 and flag == 0:
             continue
         if dist == 0xFF:
             continue

@@ -69,7 +69,7 @@ class RadarV1DecoderTest {
         assertEquals(1, state.vehicles[0].id)
     }
 
-    @Test fun vid_0xFD_is_filtered() {
+    @Test fun vid_0xFD_first_at_zero_with_flag_zero_is_filtered() {
         clock = 1000
         val state = decoder.feed(packThreat(0x12, listOf(
             triplet(0xFD, 0, 0),
@@ -78,6 +78,53 @@ class RadarV1DecoderTest {
         assertNotNull(state)
         assertEquals(1, state!!.vehicles.size)
         assertEquals(0, state.vehicles[0].id)
+    }
+
+    @Test fun vid_0xFD_not_first_is_track_125() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x80, 30, 0),
+            triplet(0xFD, 0, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(listOf(125, 0), state!!.vehicles.map { it.id })
+        assertEquals(listOf(0, 30), state.vehicles.map { it.distanceM })
+    }
+
+    @Test fun vid_0xFD_behind_a_skipped_record_is_track_125() {
+        clock = 1000
+        // "First" is the record's position in the packet, not the first kept.
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x00, 0, 0),
+            triplet(0xFD, 0, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(125, state!!.vehicles.single().id)
+        assertEquals(0, state.vehicles.single().distanceM)
+    }
+
+    @Test fun vid_0xFD_first_with_a_distance_is_track_125() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xFD, 12, 0))))
+        assertNotNull(state)
+        assertEquals(125, state!!.vehicles.single().id)
+        assertEquals(12, state.vehicles.single().distanceM)
+    }
+
+    @Test fun vid_0xFD_first_at_zero_with_flag_one_is_track_125() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xFD, 0, 1))))
+        assertNotNull(state)
+        assertEquals(125, state!!.vehicles.single().id)
+        assertEquals(0, state.vehicles.single().distanceM)
+    }
+
+    @Test fun other_vid_first_at_zero_with_flag_zero_is_kept() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xFC, 0, 0))))
+        assertNotNull(state)
+        assertEquals(124, state!!.vehicles.single().id)
+        assertEquals(0, state.vehicles.single().distanceM)
     }
 
     @Test fun vid_zero_is_filtered() {
@@ -94,12 +141,20 @@ class RadarV1DecoderTest {
     @Test fun dist_0xFF_triplet_is_filtered() {
         clock = 1000
         val state = decoder.feed(packThreat(0x12, listOf(
-            triplet(0xFF, 0xFF, 0),
+            triplet(0x81, 0xFF, 0),
             triplet(0x80, 30, 0),
         )))
         assertNotNull(state)
         assertEquals(1, state!!.vehicles.size)
         assertEquals(30, state.vehicles[0].distanceM)
+    }
+
+    @Test fun vid_0xFF_is_track_127() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xFF, 30, 0))))
+        assertNotNull(state)
+        assertEquals(127, state!!.vehicles.single().id)
+        assertEquals(30, state.vehicles.single().distanceM)
     }
 
     @Test fun track_id_is_vid_and_0x7F() {
@@ -173,9 +228,9 @@ class RadarV1DecoderTest {
     @Test fun empty_threat_after_filtering_emits_empty_state() {
         clock = 1000
         val state = decoder.feed(packThreat(0x12, listOf(
-            triplet(0x00, 0, 0),
             triplet(0xFD, 0, 0),
-            triplet(0xFF, 0xFF, 0),
+            triplet(0x00, 0, 0),
+            triplet(0x81, 0xFF, 0),
         )))
         // All three filtered. No changes to track map -> returns null on an
         // empty decoder.
