@@ -4,6 +4,8 @@
 // Licence text: LICENSES/Apache-2.0.txt
 package es.jjrh.bikeradar
 
+import kotlin.math.abs
+
 /**
  * Stateful decoder for V1 stream notifications on characteristic 0x3203.
  *
@@ -14,14 +16,21 @@ package es.jjrh.bikeradar
  * Packet layout (see PROTOCOL.md §"V1 stream: characteristic 0x3203"):
  *   1 byte, low nibble = 0x2:         heartbeat (ignored here)
  *   6 bytes, byte[0] == 0x06:         sector amplitude (ignored here)
- *   1 + 3N bytes (N = 1..6):          [seq][vid, dist, flag]*N
+ *   1 + 3N bytes (N = 1..6),
+ *     seq low nibble = 0x2:           [seq][vid, dist, flag]*N
  *     vid == 0x00                     "no vehicle" placeholder; skip
  *     vid == 0xFD, packet's 1st record,
  *       dist == 0, flag == 0          skip (any other 0xFD is track 125)
  *     vid  < 0x80                     bit 7 = vehicle-present flag; skip
- *     otherwise track id = vid & 0x7F
+ *     otherwise track id = vid & 0x7F, so bit 6 is id & 0x40
+ *     two records in a packet whose vids differ only in bit 6, at most
+ *       [SIBLING_SAME_TARGET_M] apart: one target, keep the nearer
  *     dist = uint8 metres (0xFF = "far/uncertain" sentinel; skip)
  *     flag = uint8 state flag (takes values 0 or 1; meaning unconfirmed)
+ *
+ * On the one unit tested, bit 6 appears to change within one target. Tracks
+ * here are keyed on the 7-bit id, so such a change starts a new id; following
+ * the target across packets is left to the client (PROTOCOL.md suggests a rule).
  */
 class RadarV1Decoder(
     private val nowMs: () -> Long = { System.currentTimeMillis() },
@@ -40,7 +49,8 @@ class RadarV1Decoder(
         val changed = when {
             payload.size == 1 -> pruneStale(now)
             payload.size == 6 && payload[0] == 0x06.toByte() -> pruneStale(now)
-            payload.size >= 4 && (payload.size - 1) % 3 == 0 -> ingestThreat(payload, now)
+            payload.size >= 4 && (payload.size - 1) % 3 == 0 &&
+                (payload[0].toInt() and 0x0F) == 0x02 -> ingestThreat(payload, now)
             else -> pruneStale(now)
         }
         return if (changed) snapshot(now) else null
@@ -48,6 +58,7 @@ class RadarV1Decoder(
 
     private fun ingestThreat(payload: ByteArray, now: Long): Boolean {
         var changed = pruneStale(now)
+        val records = ArrayList<Pair<Int, Int>>() // vid, dist
         payload.drop(1).chunked(3).forEachIndexed { index, triple ->
             val vid = triple[0].toInt() and 0xFF
             val dist = triple[1].toInt() and 0xFF
@@ -57,6 +68,16 @@ class RadarV1Decoder(
             if (vid == 0x00 || vid < 0x80) return@forEachIndexed
             if (index == 0 && vid == 0xFD && dist == 0 && flag == 0) return@forEachIndexed
             if (dist == 0xFF) return@forEachIndexed
+            val sibling = records.indexOfFirst {
+                it.first == vid xor 0x40 && abs(it.second - dist) <= SIBLING_SAME_TARGET_M
+            }
+            if (sibling < 0) {
+                records += vid to dist
+            } else if (dist < records[sibling].second) {
+                records[sibling] = vid to dist
+            }
+        }
+        for ((vid, dist) in records) {
             val id = vid and 0x7F
             val existing = tracks[id]?.vehicle
             val size = existing?.size ?: VehicleSize.CAR
@@ -93,5 +114,9 @@ class RadarV1Decoder(
          *  sub-second per track in heavy traffic; 2 s gives good smoothing for
          *  sparse traffic without hanging onto vanished vehicles. */
         const val STALE_MS = 2000L
+
+        /** Two records in one packet whose vids differ only in bit 6, at most
+         *  this many metres apart, are one target: the nearer is kept. */
+        const val SIBLING_SAME_TARGET_M = 2
     }
 }

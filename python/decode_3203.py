@@ -26,6 +26,7 @@ from typing import Iterable, Iterator
 THREAT_SEQ_NIBBLE = 0x02
 SECTOR_AMP_LEN = 6
 SECTOR_AMP_TAG = 0x06
+SIBLING_SAME_TARGET_M = 2
 
 
 def parse_heartbeat(payload: bytes) -> int:
@@ -53,7 +54,14 @@ def parse_threat(payload: bytes) -> tuple[int, list[tuple[int, int, int]]]:
     (track_id, distance_m, flag) tuples. Filtered-out entries
     (vid without bit 7 set, the packet's first record when it is vid 0xFD
     with dist 0 and flag 0, dist == 0xFF) are already removed. track_id == vid & 0x7F,
-    so any other 0xFD record is track 125.
+    so any other 0xFD record is track 125, and bit 6 is track_id & 0x40.
+
+    Two records whose vids differ only in bit 6, at most
+    SIBLING_SAME_TARGET_M apart, are one target: one entry is kept, at the
+    first one's position, carrying the nearer record's values (the first
+    record's on a tie). On the one unit tested, bit 6 appears to change
+    within one target; following a target across packets when it does is
+    left to the caller, and PROTOCOL.md suggests a rule.
 
     Caller can implement fragmentation by checking whether this
     packet's seq_byte equals the previous packet's seq_byte + 2 and
@@ -77,7 +85,14 @@ def parse_threat(payload: bytes) -> tuple[int, list[tuple[int, int, int]]]:
             continue
         if dist == 0xFF:
             continue
-        vehicles.append((vid & 0x7F, dist, flag))
+        record = (vid & 0x7F, dist, flag)
+        for j, (other_id, other_dist, _) in enumerate(vehicles):
+            if other_id == record[0] ^ 0x40 and abs(other_dist - dist) <= SIBLING_SAME_TARGET_M:
+                if dist < other_dist:
+                    vehicles[j] = record
+                break
+        else:
+            vehicles.append(record)
     return seq_byte, vehicles
 
 

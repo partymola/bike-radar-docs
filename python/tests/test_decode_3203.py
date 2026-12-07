@@ -122,6 +122,11 @@ class TestParseThreat(unittest.TestCase):
         _, vehicles = parse_threat(pack_threat(0x12, [(0xFD, 0, 1)]))
         self.assertEqual(vehicles, [(125, 0, 1)])
 
+    def test_vid_bd_first_at_zero_with_flag_zero_kept(self):
+        # The first-record skip matches the raw byte 0xFD, not its bit-6 sibling.
+        _, vehicles = parse_threat(pack_threat(0x12, [(0xBD, 0, 0)]))
+        self.assertEqual(vehicles, [(61, 0, 0)])
+
     def test_other_vid_first_at_zero_with_flag_zero_kept(self):
         _, vehicles = parse_threat(pack_threat(0x12, [(0xFC, 0, 0)]))
         self.assertEqual(vehicles, [(124, 0, 0)])
@@ -138,10 +143,46 @@ class TestParseThreat(unittest.TestCase):
         _, vehicles = parse_threat(pack_threat(0x12, [(0xFF, 30, 0)]))
         self.assertEqual(vehicles, [(127, 30, 0)])
 
-    def test_track_id_is_vid_mod_0x80(self):
-        # vid 0xA5 (bit 7 set, low 7 bits = 0x25) -> track id 0x25
-        _, vehicles = parse_threat(pack_threat(0x12, [(0xA5, 10, 0)]))
-        self.assertEqual(vehicles, [(0x25, 10, 0)])
+    def test_track_id_is_vid_and_0x7f(self):
+        # vid 0xE5 (bits 7 and 6 set) -> track id 0x65, bit 6 kept in the id
+        _, vehicles = parse_threat(pack_threat(0x12, [(0xE5, 10, 0)]))
+        self.assertEqual(vehicles, [(0x65, 10, 0)])
+
+    def test_sibling_records_within_2m_keep_the_nearer_when_nearer_is_second(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [
+            (0x81, 30, 0),
+            (0x85, 20, 0),
+            (0xC5, 19, 1),
+        ]))
+        self.assertEqual(vehicles, [(1, 30, 0), (0x45, 19, 1)])
+
+    def test_sibling_records_within_2m_keep_the_nearer_when_nearer_is_first(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [
+            (0xC5, 19, 1),
+            (0x81, 30, 0),
+            (0x85, 20, 0),
+        ]))
+        self.assertEqual(vehicles, [(0x45, 19, 1), (1, 30, 0)])
+
+    def test_sibling_records_with_a_record_between_keep_the_nearer_in_place(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x85, 20, 0), (0x81, 30, 0), (0xC5, 19, 1)]))
+        self.assertEqual(vehicles, [(0x45, 19, 1), (1, 30, 0)])
+
+    def test_sibling_records_exactly_2m_apart_are_one_target(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x85, 22, 0), (0xC5, 20, 0)]))
+        self.assertEqual(vehicles, [(0x45, 20, 0)])
+
+    def test_sibling_records_3m_apart_are_two_targets(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x85, 23, 0), (0xC5, 20, 0)]))
+        self.assertEqual(vehicles, [(5, 23, 0), (0x45, 20, 0)])
+
+    def test_sibling_records_at_equal_distance_keep_the_first(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x85, 15, 0), (0xC5, 15, 1)]))
+        self.assertEqual(vehicles, [(5, 15, 0)])
+
+    def test_non_sibling_records_within_2m_are_both_kept(self):
+        _, vehicles = parse_threat(pack_threat(0x12, [(0x85, 20, 0), (0x86, 21, 0)]))
+        self.assertEqual(vehicles, [(5, 20, 0), (6, 21, 0)])
 
     def test_flag_byte_preserved(self):
         _, vehicles = parse_threat(pack_threat(0x12, [(0x80, 10, 0x01)]))

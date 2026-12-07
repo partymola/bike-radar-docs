@@ -58,6 +58,12 @@ class RadarV1DecoderTest {
         assertEquals(listOf(40, 45, 50), state.vehicles.map { it.distanceM })
     }
 
+    @Test fun threat_shaped_packet_with_wrong_seq_nibble_is_ignored() {
+        clock = 1000
+        assertNull(decoder.feed(byteArrayOf(0x13, 0x80.toByte(), 0x10, 0x00)))
+        assertNull(decoder.feed(byteArrayOf(0x10, 0x80.toByte(), 0x10, 0x00)))
+    }
+
     @Test fun vid_without_bit7_is_filtered() {
         clock = 1000
         val state = decoder.feed(packThreat(0x12, listOf(
@@ -119,6 +125,15 @@ class RadarV1DecoderTest {
         assertEquals(0, state.vehicles.single().distanceM)
     }
 
+    @Test fun vid_0xBD_first_at_zero_with_flag_zero_is_kept() {
+        clock = 1000
+        // The first-record skip matches the raw byte 0xFD, not its bit-6 sibling.
+        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xBD, 0, 0))))
+        assertNotNull(state)
+        assertEquals(61, state!!.vehicles.single().id)
+        assertEquals(0, state.vehicles.single().distanceM)
+    }
+
     @Test fun other_vid_first_at_zero_with_flag_zero_is_kept() {
         clock = 1000
         val state = decoder.feed(packThreat(0x12, listOf(triplet(0xFC, 0, 0))))
@@ -159,10 +174,122 @@ class RadarV1DecoderTest {
 
     @Test fun track_id_is_vid_and_0x7F() {
         clock = 1000
-        // vid 0xA5 = bit 7 set, low 7 bits = 0x25 -> track id 0x25 (37)
-        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xA5, 10, 0))))
+        // vid 0xE5 = bits 7 and 6 set -> track id 0x65 (101), bit 6 kept in the id
+        val state = decoder.feed(packThreat(0x12, listOf(triplet(0xE5, 10, 0))))
         assertNotNull(state)
-        assertEquals(0x25, state!!.vehicles[0].id)
+        assertEquals(0x65, state!!.vehicles.single().id)
+    }
+
+    @Test fun a_bit6_change_across_packets_starts_a_new_id() {
+        // Following a target across a bit-6 change is left to the client.
+        clock = 1000
+        decoder.feed(packThreat(0x12, listOf(triplet(0x85, 20, 0))))
+        clock = 1100
+        val state = decoder.feed(packThreat(0x22, listOf(triplet(0xC5, 19, 0))))
+        assertNotNull(state)
+        assertEquals(listOf(0x45, 5), state!!.vehicles.map { it.id })
+    }
+
+    @Test fun sibling_records_within_2m_in_a_packet_keep_the_nearer_when_nearer_is_second() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x85, 20, 0),
+            triplet(0xC5, 19, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(0x45, state!!.vehicles.single().id)
+        assertEquals(19, state.vehicles.single().distanceM)
+    }
+
+    @Test fun sibling_records_within_2m_in_a_packet_keep_the_nearer_when_nearer_is_first() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0xC5, 19, 0),
+            triplet(0x85, 20, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(0x45, state!!.vehicles.single().id)
+        assertEquals(19, state.vehicles.single().distanceM)
+    }
+
+    @Test fun sibling_records_with_a_record_between_keep_the_nearer() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x85, 20, 0),
+            triplet(0x81, 30, 0),
+            triplet(0xC5, 19, 1),
+        )))
+        assertNotNull(state)
+        assertEquals(listOf(0x45, 1), state!!.vehicles.map { it.id })
+        assertEquals(listOf(19, 30), state.vehicles.map { it.distanceM })
+    }
+
+    @Test fun sibling_records_exactly_2m_apart_are_one_target() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x85, 22, 0),
+            triplet(0xC5, 20, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(0x45, state!!.vehicles.single().id)
+        assertEquals(20, state.vehicles.single().distanceM)
+    }
+
+    @Test fun sibling_records_at_equal_distance_keep_the_first() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x85, 15, 0),
+            triplet(0xC5, 15, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(5, state!!.vehicles.single().id)
+        assertEquals(15, state.vehicles.single().distanceM)
+    }
+
+    @Test fun sibling_records_3m_apart_are_two_targets() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x85, 23, 0),
+            triplet(0xC5, 20, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(listOf(0x45, 5), state!!.vehicles.map { it.id })
+        assertEquals(listOf(20, 23), state.vehicles.map { it.distanceM })
+    }
+
+    @Test fun non_sibling_records_within_2m_are_both_kept() {
+        clock = 1000
+        val state = decoder.feed(packThreat(0x12, listOf(
+            triplet(0x85, 20, 0),
+            triplet(0x86, 21, 0),
+        )))
+        assertNotNull(state)
+        assertEquals(listOf(5, 6), state!!.vehicles.map { it.id })
+    }
+
+    @Test fun a_dropped_sibling_does_not_refresh_its_own_track() {
+        clock = 1000
+        decoder.feed(packThreat(0x12, listOf(triplet(0x85, 30, 0))))
+        clock = 2500
+        decoder.feed(packThreat(0x22, listOf(
+            triplet(0x85, 20, 0),
+            triplet(0xC5, 19, 0),
+        )))
+        // Track 5 was last kept at 1000, so it is stale past 3000.
+        clock = 3001
+        val state = decoder.feed(byteArrayOf(0x02))
+        assertNotNull(state)
+        assertEquals(listOf(0x45), state!!.vehicles.map { it.id })
+    }
+
+    @Test fun a_later_packet_at_a_greater_distance_updates_the_track() {
+        clock = 1000
+        decoder.feed(packThreat(0x12, listOf(triplet(0x85, 20, 0))))
+        clock = 1100
+        val state = decoder.feed(packThreat(0x22, listOf(triplet(0x85, 25, 0))))
+        assertNotNull(state)
+        assertEquals(5, state!!.vehicles.single().id)
+        assertEquals(25, state.vehicles.single().distanceM)
     }
 
     @Test fun v1_has_no_speed() {
