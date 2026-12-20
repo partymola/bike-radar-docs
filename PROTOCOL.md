@@ -220,6 +220,8 @@ Observed ceiling: raw 63 (~15.75 m/s, 56.7 km/h), seen as a single-frame peak at
 
 5-byte sparse frames carry the sub-header bytes without the trailing speed byte. Decoders should leave their cached bike-speed unchanged on a sparse frame.
 
+A stationary radar may send no device-status frames. In two desk sessions with one RearVue 820 on firmware 6.70, of about 45 and 85 minutes, the captured `6a4e3204` stream held only 2-byte heartbeats, 21,600 and 40,568 of them, and no device-status frame. Both captures begin a few frames after the stream does. A client that carried the last full-frame speed forward added distance at about 0.5 m/s throughout the longer session, which fits a full frame at raw 2 arriving before the capture began; that frame was not captured. A decoder that carries the last speed forward can therefore hold the floor for as long as the radar stands still, so a client integrating speed into distance should treat the floor as stationary.
+
 ## Enabling V2: pairing and pre-handshake sequence
 
 On the RearVue 820 the `6a4e3204` characteristic will accept a CCCD subscribe without complaint, but the device stays in V1 mode and nothing is ever notified on it. To enable V2 you need two things: a LESC bond, and a specific pre-handshake read-and-subscribe on the standard Battery Service before opening the AMV session.
